@@ -2,7 +2,7 @@
 
 RoleSync is an evidence-first recruitment workspace. It is intended to help recruiters review resume evidence against approved job requirements, while leaving shortlisting decisions to people.
 
-> **Project status:** The API now persists organization-scoped jobs, requirements, text-submitted resumes, screening evidence, reviews, and CSV exports in PostgreSQL. Supabase bearer-token validation and membership-based tenant checks are implemented. Migrations 001-004 are applied to the connected Supabase project. Private file uploads, document parsing/OCR, a durable worker, frontend API integration, and independent security/privacy review remain incomplete. Use synthetic candidate data only.
+> **Project status:** The API persists organization-scoped jobs, requirements, text-submitted resumes, screening evidence, reviews, and CSV exports in PostgreSQL. Supabase bearer-token validation and membership-based tenant checks are implemented. The frontend now has authenticated organization, job, resume-text intake, evidence, and human-review flows. Private file uploads, document parsing/OCR, a durable worker, production database/token verification, and independent security/privacy review remain incomplete. Use synthetic candidate data only.
 
 ## Principles
 
@@ -19,6 +19,7 @@ RoleSync is an evidence-first recruitment workspace. It is intended to help recr
 - Initial workspace routes for overview, jobs, candidates, processing, model lab, settings, and sign-in.
 - Job creation form with input validation.
 - FastAPI API with Supabase JWT verification, organization onboarding, membership-based tenant authorization, and PostgreSQL-backed routes.
+- Authenticated frontend requests for organization setup, job/requirement approval, text intake, evidence screening, and human review.
 - PostgreSQL migrations for organizations, memberships, jobs, requirements, resume text, evidence, matches, reviews, and audit events.
 - Supabase magic-link sign-in UI.
 - Dockerfiles, Docker Compose, backend API tests, and GitHub Actions CI.
@@ -26,7 +27,7 @@ RoleSync is an evidence-first recruitment workspace. It is intended to help recr
 ### Not implemented or not verified
 
 - Private file uploads, document parsing/OCR, and a durable background worker. Current resume intake accepts extracted text and uses deterministic keyword matching.
-- Frontend integration with authenticated API requests and full workflow screens.
+- Frontend production hosting and production Supabase/API environment configuration.
 - Independently verified RLS behavior, complete tenant-isolation testing, backups, monitoring, and production security/privacy review.
 
 The API persists data after the required migrations are applied and the backend has valid `DATABASE_URL` and `SUPABASE_URL` settings. Do not upload real candidate data until privacy and security controls are independently reviewed.
@@ -34,7 +35,7 @@ The API persists data after the required migrations are applied and the backend 
 ## Architecture target
 
 ```text
-Browser → Next.js (Vercel) → FastAPI (separate API host)
+Browser → Next.js static frontend (Render) → FastAPI (Render)
                          ↘ Supabase Auth
 FastAPI / worker → Supabase PostgreSQL and private Storage
 ```
@@ -119,7 +120,7 @@ Copy the relevant examples and fill in values from your own Supabase project:
 | `backend/.env` | `DATABASE_URL` | PostgreSQL connection string |
 | `backend/.env` | `SUPABASE_URL` | Supabase project URL |
 | `backend/.env` | `SUPABASE_JWT_SECRET` | Optional backend-only secret for projects still using HS256 access tokens; asymmetric project keys are resolved from Supabase JWKS |
-| `backend/.env` | `ALLOWED_ORIGIN` | Exact frontend origin allowed by CORS |
+| `backend/.env` | `ALLOWED_ORIGIN` | Comma-separated exact frontend origins allowed by CORS |
 
 Never commit `.env`, `.env.local`, database URLs, private keys, service-role keys, real resumes, or candidate data. The example files intentionally contain blank credentials.
 
@@ -135,19 +136,21 @@ The schema is in [`migrations/001_phase1_foundation.sql`](migrations/001_phase1_
 
 The API connects directly to PostgreSQL and enforces tenant membership in its queries; the database RLS policies primarily protect Supabase client access. Have the RLS policies and API authorization independently reviewed before production use.
 
-## Deploy the frontend to Vercel
+## Deploy the frontend to Render
 
-The repository is a monorepo. When importing it into Vercel, set the project **Root Directory** to `frontend`. Vercel should detect Next.js and use the package scripts (`npm run build`, `npm run start`).
+The frontend is exported as a static Next.js site. Create a Render Static Site from this repository and configure:
 
-Add these Vercel project environment variables:
+- Root Directory: `frontend`
+- Build Command: `npm ci && npm run build`
+- Publish Directory: `out`
 
-- `NEXT_PUBLIC_API_URL` - set to the deployed API URL when the backend is ready.
+Set these Render environment variables before building:
+
+- `NEXT_PUBLIC_API_URL` - `https://rolesync-resume-screening.onrender.com/api/v1`
 - `NEXT_PUBLIC_SUPABASE_URL` - Supabase project URL.
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY` - browser-safe Supabase key.
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` - browser-safe Supabase publishable/anon key.
 
-Then deploy the `main` branch from Vercel. Git integration can build deployments on pushes and provide preview deployments. The FastAPI backend is a separate service and is **not** deployed by setting the Vercel project root to `frontend`; host it separately after API authentication and persistence are ready.
-
-Official guide: [Deploying GitHub projects with Vercel](https://vercel.com/docs/git/vercel-for-github).
+After the static site is created, add its exact HTTPS origin to the backend's `ALLOWED_ORIGIN` value (comma-separated if local development should remain enabled). Add the deployed frontend URL to Supabase Auth's allowed redirect URLs. Never put a service-role key, database password, or JWT signing secret in a `NEXT_PUBLIC_*` variable.
 
 ## Free database recommendation
 

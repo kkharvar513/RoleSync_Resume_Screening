@@ -3,6 +3,7 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 
 from app.api import router
+from app.config import Settings
 from app.main import app
 
 client = TestClient(app)
@@ -55,6 +56,11 @@ def test_health_is_public():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+
+
+def test_allowed_origins_parses_comma_separated_origins():
+    settings = Settings(allowed_origin="http://localhost:3000, https://rolesync.example")
+    assert settings.allowed_origins == ["http://localhost:3000", "https://rolesync.example"]
 
 
 def test_create_job_requires_bearer():

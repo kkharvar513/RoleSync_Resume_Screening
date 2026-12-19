@@ -11,18 +11,20 @@
 ## Deployment and verification
 
 - Render service is live at `https://rolesync-resume-screening.onrender.com`.
-- `DATABASE_URL` is configured in Render; its secret value was not accessed.
+- Live `/health` responds with `{"status":"ok","api_version":"v1"}`.
+- `DATABASE_URL` and `SUPABASE_URL` are configured in Render; secret values were not accessed.
 - Supabase project is active; migrations 001-004 are applied and schema tables have RLS enabled.
 - Supabase security advisor reports no lints after the RLS helper was moved out of the exposed `public` schema.
 - The backend test suite passes locally: 8 tests. The frontend production build also passes.
-- Render now has both `DATABASE_URL` and `SUPABASE_URL`; its environment update deployment succeeded.
+- The latest deployed backend commit is `1087ab3`; its automatic Render deployment succeeded.
+- The frontend production build exports static files successfully and now calls authenticated API routes for workspace, jobs, text intake, screening, and human review.
 - Production database read/write, real Supabase token validation, tenant-isolation behavior, and frontend-to-API workflows have not yet been verified.
 
 ## Remaining work
 
-- Set the public Supabase project URL in Render and deploy the latest backend code.
+- Deploy the frontend static site and configure its public Supabase/API environment.
+- Set the frontend's exact origin in backend CORS and Supabase Auth redirect settings.
 - Verify production database connectivity, real Supabase token validation, and tenant isolation with synthetic data.
-- Connect frontend sign-in and workspace pages to authenticated API routes.
 - Add private Storage upload, robust file validation, document parsing/OCR, and a durable processing worker.
 - Complete independent security/privacy review, RLS validation, monitoring, retention, and backup checks before using real candidate data.
 

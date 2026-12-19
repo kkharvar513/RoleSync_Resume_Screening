@@ -1,4 +1,5 @@
 import Link from "next/link";
+import WorkspaceHeader from "./workspace-header";
 
 const links = [
   ["Overview", "/overview"],
@@ -21,11 +22,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
         </nav>
       </aside>
       <div className="main-area">
-        <header className="topbar">
-          <button className="button secondary mobile-menu" type="button" aria-label="Open navigation">Menu</button>
-          <strong>RoleSync Workspace</strong>
-          <button className="button secondary" type="button">User menu</button>
-        </header>
+        <WorkspaceHeader />
         {children}
       </div>
     </div>

@@ -2,7 +2,7 @@
 
 RoleSync is an evidence-first recruitment workspace. It is intended to help recruiters review resume evidence against approved job requirements, while leaving shortlisting decisions to people.
 
-> **Project status:** The source branch includes authenticated multi-file resume upload and text extraction for PDF, DOCX, PPTX, TXT, PNG, JPG, and TIFF. The API compares extracted text with explicitly approved job requirements and requires human review. It stores extracted text and file names, not original file bytes. The new upload API has not yet been deployed to Render or verified against the production database. Do not upload third-party candidate resumes until privacy, security, access, retention, and deletion controls are reviewed.
+> **Project status:** Authenticated multi-file resume upload and extraction for PDF, DOCX, PPTX, TXT, PNG, JPG, and TIFF is deployed to Vercel and Render. The live upload route and Vercel-origin CORS preflight are verified. Matching uses explicit approved requirements and always requires human review. The API stores extracted text and filenames, not original file bytes. A full authenticated database workflow and OCR availability on Render are not yet verified. Do not upload real candidate resumes until privacy, access, retention, and deletion controls are reviewed.
 
 ## Principles
 
@@ -31,7 +31,7 @@ RoleSync is an evidence-first recruitment workspace. It is intended to help recr
 - Private storage of original file bytes and a durable background worker. Upload parsing currently runs synchronously, with a maximum of 10 files per batch, 10 MB per file, and 30 MB total.
 - Legacy `.doc` and `.ppt` files. OCR requires the backend Docker image; it has not been verified on the live Render service. OCR output must be checked against the original.
 - Matching is exact phrase evidence against requirements that a recruiter enters and approves; it is not a semantic understanding of every job description and does not decide who to hire.
-- Frontend production hosting and production Supabase/API environment configuration.
+- Full production verification of Supabase sign-in redirects, database writes, and tenant isolation.
 - Independently verified RLS behavior, complete tenant-isolation testing, backups, monitoring, and production security/privacy review.
 
 The API persists data after the required migrations are applied and the backend has valid `DATABASE_URL` and `SUPABASE_URL` settings. Do not upload real candidate data until privacy and security controls are independently reviewed.
@@ -154,7 +154,7 @@ Set these Vercel environment variables for the target environment:
 - `NEXT_PUBLIC_SUPABASE_URL` - Supabase project URL.
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` - browser-safe Supabase publishable/anon key.
 
-Add any custom HTTPS origin to the backend's `ALLOWED_ORIGIN` value and Supabase Auth's allowed redirect URLs. The API also allows HTTPS origins on this Vercel project's `rolesyncresumescreening*.vercel.app` hostnames. The production environment and production alias must be configured and verified separately. Never put a service-role key, database password, or JWT signing secret in a `NEXT_PUBLIC_*` variable.
+Add any custom HTTPS origin to the backend's `ALLOWED_ORIGIN` value and Supabase Auth's allowed redirect URLs. The API also allows HTTPS origins on this Vercel project's `rolesyncresumescreening*.vercel.app` hostnames. The Vercel production environment is configured; verify Supabase Auth's redirect allowlist for any deployed domain. Never put a service-role key, database password, or JWT signing secret in a `NEXT_PUBLIC_*` variable.
 
 ## Free database recommendation
 

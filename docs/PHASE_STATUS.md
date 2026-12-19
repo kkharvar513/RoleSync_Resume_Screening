@@ -7,8 +7,8 @@
 - Active membership and role checks for tenant-scoped API access.
 - Deterministic keyword matching that surfaces evidence and unknowns and always requires human review.
 - Candidate deletion from the PostgreSQL records.
-- In the current source branch, authenticated multi-file upload and extraction for PDF, DOCX, PPTX, TXT, PNG, JPG, and TIFF; extracted text and file names are stored, not original file bytes.
-- Scanned PDF and image OCR is implemented with local Tesseract support in the Docker image; this has not been verified on the deployed Render service.
+- Authenticated multi-file upload and extraction for PDF, DOCX, PPTX, TXT, PNG, JPG, and TIFF is deployed; extracted text and file names are stored, not original file bytes.
+- Scanned PDF and image OCR uses local Tesseract in the Docker image; Tesseract availability on the live Render runtime has not been verified.
 - No candidate demo or seed data is added to the application.
 
 ## Deployment and verification
@@ -18,19 +18,18 @@
 - `DATABASE_URL` and `SUPABASE_URL` are configured in Render; secret values were not accessed.
 - Supabase project is active; migrations 001-004 are applied and schema tables have RLS enabled.
 - Supabase security advisor reports no lints after the RLS helper was moved out of the exposed `public` schema.
-- The backend test suite passes locally: 9 tests. The frontend production static export also passes.
-- The latest deployed backend commit is `1087ab3`; its automatic Render deployment succeeded.
-- The frontend production build exports static files successfully and now calls authenticated API routes for workspace, jobs, text intake, screening, and human review.
-- Production database read/write, real Supabase token validation, tenant-isolation behavior, and frontend-to-API workflows have not yet been verified.
-- The new upload API is on the feature branch only; Render has not deployed it. Local backend tests and the frontend production build must pass before any deployment.
+- The backend test suite passes locally: 23 tests. The frontend production build and GitHub CI pass.
+- The Vercel production deployment and feature-branch preview are READY at commit `16b2e82`.
+- The live Render OpenAPI document exposes `POST /api/v1/resumes/upload`; health checks and CORS preflights for Vercel production and preview origins pass.
+- Production environment variables are configured in Vercel. Supabase Auth redirect allowlisting, authenticated database writes, real token validation, tenant isolation, and the complete frontend-to-API workflow are not yet verified.
+- The deployed Render runtime's Docker/Tesseract availability is not confirmed, so OCR on the live service remains unverified.
 
 ## Remaining work
 
-- Deploy the frontend static site and configure its public Supabase/API environment.
-- Set the frontend's exact origin in backend CORS and Supabase Auth redirect settings.
-- Verify production database connectivity, real Supabase token validation, and tenant isolation with synthetic data.
-- Deploy and verify the file upload API, including Tesseract OCR, on the Render service.
+- Verify Supabase Auth redirect allowlisting for the Vercel production domain.
+- Verify a complete authenticated job-to-resume upload flow and production database writes using the owner's authorized account.
+- Confirm Tesseract availability on Render and validate OCR output against the original document.
 - Add private Storage for original files and a durable processing worker if retaining originals or larger batches is required.
-- Complete independent security/privacy review, RLS validation, monitoring, retention, and backup checks before using real candidate data.
+- Complete independent security/privacy review, RLS validation, monitoring, retention, and backup checks before uploading third-party candidate data.
 
-Do not upload real resumes until these remaining security and privacy checks are complete.
+Do not upload third-party resumes until these remaining security and privacy checks are complete.

@@ -15,7 +15,7 @@
 - `DATABASE_URL` and `SUPABASE_URL` are configured in Render; secret values were not accessed.
 - Supabase project is active; migrations 001-004 are applied and schema tables have RLS enabled.
 - Supabase security advisor reports no lints after the RLS helper was moved out of the exposed `public` schema.
-- The backend test suite passes locally: 8 tests. The frontend production build also passes.
+- The backend test suite passes locally: 9 tests. The frontend production static export also passes.
 - The latest deployed backend commit is `1087ab3`; its automatic Render deployment succeeded.
 - The frontend production build exports static files successfully and now calls authenticated API routes for workspace, jobs, text intake, screening, and human review.
 - Production database read/write, real Supabase token validation, tenant-isolation behavior, and frontend-to-API workflows have not yet been verified.

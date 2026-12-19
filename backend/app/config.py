@@ -2,7 +2,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    database_url: str = "postgresql://postgres:postgres@localhost:5432/rolesync"
+    database_url: str = ""
     supabase_url: str = ""
     supabase_jwt_secret: str = ""
     allowed_origin: str = "http://localhost:3000"

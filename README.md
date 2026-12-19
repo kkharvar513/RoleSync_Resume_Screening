@@ -2,7 +2,7 @@
 
 RoleSync is an evidence-first recruitment workspace. It is intended to help recruiters review resume evidence against approved job requirements, while leaving shortlisting decisions to people.
 
-> **Project status:** Phase 1 foundation and UI scaffold. This repository is a work in progress, not a production-ready recruitment system. Authentication UI and API routes are present, but database persistence, verified organization membership, full role-based access, and candidate processing are not complete. Do not upload real candidate data.
+> **Project status:** The API now persists organization-scoped jobs, requirements, text-submitted resumes, screening evidence, reviews, and CSV exports in PostgreSQL. Supabase bearer-token validation and membership-based tenant checks are implemented. Migrations 001-004 are applied to the connected Supabase project. Private file uploads, document parsing/OCR, a durable worker, frontend API integration, and independent security/privacy review remain incomplete. Use synthetic candidate data only.
 
 ## Principles
 
@@ -18,20 +18,18 @@ RoleSync is an evidence-first recruitment workspace. It is intended to help recr
 - Next.js App Router frontend with responsive RoleSync design tokens.
 - Initial workspace routes for overview, jobs, candidates, processing, model lab, settings, and sign-in.
 - Job creation form with input validation.
-- FastAPI API skeleton, health endpoint, draft-job and requirement routes.
-- Initial PostgreSQL migration for organizations, memberships, jobs, job versions, requirements, assignments, and audit events.
+- FastAPI API with Supabase JWT verification, organization onboarding, membership-based tenant authorization, and PostgreSQL-backed routes.
+- PostgreSQL migrations for organizations, memberships, jobs, requirements, resume text, evidence, matches, reviews, and audit events.
 - Supabase magic-link sign-in UI.
 - Dockerfiles, Docker Compose, backend API tests, and GitHub Actions CI.
 
-### Not implemented yet
+### Not implemented or not verified
 
-- Persisting jobs and requirements to PostgreSQL.
-- End-to-end Supabase JWT verification and active membership/role authorization on every API request.
-- Complete RLS policies and verified cross-tenant API/storage/vector isolation.
-- Resume uploads, parsing/OCR, durable worker, evidence extraction, matching, scoring, reviews, and exports.
-- Production deployment, backups, monitoring, and security review.
+- Private file uploads, document parsing/OCR, and a durable background worker. Current resume intake accepts extracted text and uses deterministic keyword matching.
+- Frontend integration with authenticated API requests and full workflow screens.
+- Independently verified RLS behavior, complete tenant-isolation testing, backups, monitoring, and production security/privacy review.
 
-The API currently returns scaffold responses; successful API calls do not mean job data has been saved. The frontend shows honest empty or unavailable states for later-phase features.
+The API persists data after the required migrations are applied and the backend has valid `DATABASE_URL` and `SUPABASE_URL` settings. Do not upload real candidate data until privacy and security controls are independently reviewed.
 
 ## Architecture target
 
@@ -96,7 +94,7 @@ uvicorn app.main:app --reload --port 8000
 - Health check: [http://localhost:8000/health](http://localhost:8000/health)
 - Interactive API docs: [http://localhost:8000/docs](http://localhost:8000/docs)
 
-The current job endpoints are scaffolding and do not yet persist data. Configure and verify authentication and tenant authorization before exposing the API to users.
+The API endpoints require a valid Supabase access token and an active organization membership. Configure `DATABASE_URL` and `SUPABASE_URL`, then apply all schema migrations before using the workspace.
 
 ### Docker Compose
 
@@ -120,22 +118,22 @@ Copy the relevant examples and fill in values from your own Supabase project:
 | `frontend/.env.local` | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser-safe Supabase publishable/anon key |
 | `backend/.env` | `DATABASE_URL` | PostgreSQL connection string |
 | `backend/.env` | `SUPABASE_URL` | Supabase project URL |
-| `backend/.env` | `SUPABASE_JWT_SECRET` | Backend-only signing secret for the current JWT validation scaffold |
+| `backend/.env` | `SUPABASE_JWT_SECRET` | Optional backend-only secret for projects still using HS256 access tokens; asymmetric project keys are resolved from Supabase JWKS |
 | `backend/.env` | `ALLOWED_ORIGIN` | Exact frontend origin allowed by CORS |
 
 Never commit `.env`, `.env.local`, database URLs, private keys, service-role keys, real resumes, or candidate data. The example files intentionally contain blank credentials.
 
 ## Database setup
 
-The current schema is in [`migrations/001_phase1_foundation.sql`](migrations/001_phase1_foundation.sql). For a Supabase prototype:
+The schema is in [`migrations/001_phase1_foundation.sql`](migrations/001_phase1_foundation.sql), [`migrations/002_remaining_phases.sql`](migrations/002_remaining_phases.sql), [`migrations/003_rls_function_hardening.sql`](migrations/003_rls_function_hardening.sql), and [`migrations/004_tenant_integrity.sql`](migrations/004_tenant_integrity.sql). Apply all migrations in order to the Supabase project:
 
 1. Create a Supabase project.
 2. Open **SQL Editor** in the Supabase dashboard.
-3. Review and run the migration SQL.
+3. Migrations 001-004 are already applied to the connected project. For a new project, apply them in order using the Supabase migration workflow.
 4. Configure Auth redirect URLs for local development and the deployed frontend.
 5. Add the project URL and browser-safe key to the frontend environment.
 
-This is an initial schema, not a completed security boundary. The RLS policies and API authorization have not been independently validated for complete tenant isolation. Do not treat the current migration as production-ready.
+The API connects directly to PostgreSQL and enforces tenant membership in its queries; the database RLS policies primarily protect Supabase client access. Have the RLS policies and API authorization independently reviewed before production use.
 
 ## Deploy the frontend to Vercel
 

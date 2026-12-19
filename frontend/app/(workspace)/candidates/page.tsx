@@ -5,6 +5,7 @@ import {
   apiRequest,
   type Candidate,
   type Job,
+  type ResumeUploadResponse,
   type ScreenResult,
 } from "@/lib/api";
 
@@ -15,6 +16,7 @@ export default function CandidatesPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploadResult, setUploadResult] = useState<ResumeUploadResponse | null>(null);
 
   const loadWorkspace = useCallback(async () => {
     setError("");
@@ -37,25 +39,21 @@ export default function CandidatesPage() {
     void loadWorkspace();
   }, [loadWorkspace]);
 
-  async function submitResume(event: React.FormEvent<HTMLFormElement>) {
+  async function uploadResumes(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setSaving(true);
     const formElement = event.currentTarget;
-    const form = new FormData(formElement);
     try {
-      await apiRequest("/resumes", {
+      const result = await apiRequest<ResumeUploadResponse>("/resumes/upload", {
         method: "POST",
-        body: JSON.stringify({
-          filename: String(form.get("filename") ?? "").trim(),
-          text: String(form.get("text") ?? "").trim(),
-          job_version_id: String(form.get("job_version_id") ?? ""),
-        }),
+        body: new FormData(formElement),
       });
+      setUploadResult(result);
       formElement.reset();
       await loadWorkspace();
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Could not submit the resume text.");
+      setError(submitError instanceof Error ? submitError.message : "Could not upload the selected resumes.");
     } finally {
       setSaving(false);
     }
@@ -102,9 +100,9 @@ export default function CandidatesPage() {
       <h1>Candidates</h1>
       {error && <div className="error-box" role="alert">{error}</div>}
       {approvedJobs.length > 0 && (
-        <form className="card card-pad grid" onSubmit={submitResume} style={{ marginBottom: 24 }}>
-          <h2>Submit resume text</h2>
-          <p>Text only for now; file upload and document parsing are not enabled. Screening finds literal evidence and never makes an automated hiring decision.</p>
+        <form className="card card-pad grid" onSubmit={uploadResumes} style={{ marginBottom: 24 }}>
+          <h2>Upload resumes</h2>
+          <p>Upload up to 10 PDF, DOCX, PPTX, TXT, PNG, JPG, or TIFF files (10 MB each, 30 MB total). The app checks explicit phrases from the approved job requirements, shows evidence for human review, and does not make hiring decisions. Extracted text and filenames are saved; original file bytes are not retained.</p>
           <div className="field">
             <label htmlFor="job_version_id">Approved job</label>
             <select id="job_version_id" name="job_version_id" required defaultValue={approvedJobs[0]?.version_id ?? ""}>
@@ -114,15 +112,37 @@ export default function CandidatesPage() {
             </select>
           </div>
           <div className="field">
-            <label htmlFor="filename">Candidate reference</label>
-            <input id="filename" name="filename" placeholder="Candidate 001" maxLength={255} required />
+            <label htmlFor="files">Resume files</label>
+            <input
+              id="files"
+              name="files"
+              type="file"
+              accept=".pdf,.docx,.pptx,.txt,.png,.jpg,.jpeg,.tif,.tiff"
+              multiple
+              required
+            />
           </div>
-          <div className="field">
-            <label htmlFor="text">Resume text</label>
-            <textarea id="text" name="text" minLength={20} maxLength={100000} required />
-          </div>
-          <div><button className="button" type="submit" disabled={saving}>{saving ? "Submitting..." : "Submit for review"}</button></div>
+          <div><button className="button" type="submit" disabled={saving}>{saving ? "Uploading and extracting..." : "Upload and extract text"}</button></div>
         </form>
+      )}
+      {uploadResult && (
+        <section className="card card-pad grid" style={{ marginBottom: 24 }} aria-live="polite">
+          <h2>Upload results</h2>
+          {uploadResult.accepted.map((item) => (
+            <div className="status" key={item.candidate_id}>
+              {item.filename}: text extracted and ready for human review
+              {item.warning ? ` — ${item.warning}` : ""}
+            </div>
+          ))}
+          {uploadResult.rejected.map((item, index) => (
+            <div className="error-box" key={`${item.filename}-${item.code}-${index}`} role="alert">
+              {item.filename}: {item.message}
+            </div>
+          ))}
+          {uploadResult.accepted.length === 0 && uploadResult.rejected.length === 0 && (
+            <p>No files were processed.</p>
+          )}
+        </section>
       )}
       {!loading && approvedJobs.length === 0 && (
         <section className="card card-pad" style={{ marginBottom: 24 }}>
@@ -147,7 +167,10 @@ export default function CandidatesPage() {
                 <div className="action-row" style={{ justifyContent: "space-between" }}>
                   <div>
                     <h2 style={{ marginBottom: 4 }}>{candidate.filename}</h2>
-                    <span>{jobNames.get(candidate.job_version_id) ?? "Job"} · {candidate.status}</span>
+                    <span>
+                      {jobNames.get(candidate.job_version_id) ?? "Job"} · {candidate.status}
+                      {candidate.parser === "pdf_ocr" || candidate.parser === "image_ocr" ? " · OCR text; verify against original" : ""}
+                    </span>
                   </div>
                   <button
                     className="button secondary"
@@ -163,13 +186,14 @@ export default function CandidatesPage() {
                     <p>Evidence coverage: {result.score}% — informational only; not a hiring recommendation.</p>
                     <div className="table-wrap">
                       <table>
-                        <thead><tr><th>Requirement</th><th>Evidence status</th><th>Excerpt</th></tr></thead>
+                        <thead><tr><th>Requirement</th><th>Evidence status</th><th>Excerpt</th><th>Source</th></tr></thead>
                         <tbody>
                           {result.evidence.map((item) => (
                             <tr key={item.criterion}>
                               <td>{item.criterion}</td>
                               <td>{item.status}</td>
                               <td>{item.evidence}</td>
+                              <td>{item.source}</td>
                             </tr>
                           ))}
                         </tbody>

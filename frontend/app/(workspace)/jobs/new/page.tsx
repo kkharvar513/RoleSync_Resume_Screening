@@ -86,7 +86,7 @@ export default function NewJobPage() {
       {!job && <form className="card card-pad grid" onSubmit={createJob}>
         {error && <div className="error-box" role="alert">{error}</div>}
         <div className="field">
-          <label htmlFor="title">Job title</label>
+          <label htmlFor="title">Job role / title</label>
           <input id="title" name="title" placeholder="Senior Data Analyst" required />
         </div>
         <div className="field">
@@ -105,7 +105,7 @@ export default function NewJobPage() {
             <div className="status" role="status">Requirements approved. This job is ready for resume submissions.</div>
           ) : (
             <>
-              <p>Job draft saved. Add the criteria that will be checked against submitted resume text. Criteria are equally weighted, and every result still requires human review.</p>
+              <p>Job draft saved. Enter the exact skills and requirements from the job description to check against resumes. The app looks for explicit phrase evidence; missing phrases are marked unknown, not an automatic rejection. Every result requires human review.</p>
               <div className="field">
                 <label htmlFor="criteria">Requirements</label>
                 <textarea id="criteria" name="criteria" placeholder={"Python\nSQL\nData visualization"} required />

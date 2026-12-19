@@ -3,6 +3,7 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 
 from app.api import router
+from app.api.router import _evidence_source_location, _find_requirement_match
 from app.config import Settings
 from app.main import app
 
@@ -11,6 +12,8 @@ USER_ID = UUID("ce64648e-f15f-42ee-9d6c-7772d2040011")
 TENANT_ID = UUID("4e00e8dd-17b2-4c48-b337-bcf52c05ef9f")
 JOB_ID = UUID("62217f5a-131d-4c48-9e08-712e7a5ecea5")
 VERSION_ID = UUID("b1b097eb-05d4-483c-a53c-f8fc47e2dcfd")
+CANDIDATE_ID = UUID("c12d7150-89ad-49f7-81e2-69686d1e53fc")
+EXTRACTION_ID = UUID("d03458be-c0d2-48aa-b768-a501e38141e6")
 
 
 class FakeResult:
@@ -73,6 +76,71 @@ def test_create_job_requires_bearer():
     )
     assert response.status_code == 401
     assert response.json()["detail"]["code"] == "UNAUTHENTICATED"
+
+
+def test_resume_upload_requires_bearer():
+    response = client.post(
+        "/api/v1/resumes/upload",
+        data={"job_version_id": str(VERSION_ID)},
+        files=[("files", ("resume.txt", b"Python and SQL analytics experience", "text/plain"))],
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "UNAUTHENTICATED"
+
+
+def test_uploads_multiple_resume_files_and_reports_unsupported_types(monkeypatch):
+    db = use_fake_database(
+        monkeypatch,
+        [
+            [{"tenant_id": TENANT_ID, "role": "recruiter"}],
+            [{"id": VERSION_ID}],
+            [{"tenant_id": TENANT_ID, "role": "recruiter"}],
+            [{"id": VERSION_ID}],
+            [],
+            [{"id": CANDIDATE_ID}],
+            [{"id": EXTRACTION_ID}],
+        ],
+    )
+
+    response = client.post(
+        "/api/v1/resumes/upload",
+        data={"job_version_id": str(VERSION_ID)},
+        files=[
+            ("files", ("candidate.txt", b"Experienced in Python and SQL analytics.", "text/plain")),
+            ("files", ("candidate.doc", b"Legacy Word file", "application/msword")),
+        ],
+        headers={"Authorization": "Bearer test-token"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["accepted"] == [
+        {
+            "candidate_id": str(CANDIDATE_ID),
+            "extraction_job_id": str(EXTRACTION_ID),
+            "filename": "candidate.txt",
+            "status": "needs_review",
+            "parser": "plain_text",
+            "warning": None,
+        }
+    ]
+    assert payload["rejected"][0]["code"] == "UNSUPPORTED_FILE_TYPE"
+    assert db.queries[5][1][0:2] == (TENANT_ID, VERSION_ID)
+    assert db.queries[5][1][4] == "Experienced in Python and SQL analytics."
+
+
+def test_requirement_matching_does_not_accept_substrings():
+    assert _find_requirement_match("chair and machine learning", "AI") is None
+    assert _find_requirement_match("Experienced with Python and SQL", "sql") is not None
+
+
+def test_evidence_source_includes_pdf_page():
+    resume_text = "Page 1\nPython and SQL analytics"
+    match = _find_requirement_match(resume_text, "SQL")
+
+    assert match is not None
+    assert _evidence_source_location(resume_text, match.start(), "resume.pdf") == "resume.pdf, page 1"
 
 
 def test_create_job_persists_with_authenticated_tenant(monkeypatch):

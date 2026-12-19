@@ -24,7 +24,25 @@ export type Candidate = {
   job_version_id: string;
   filename: string;
   status: string;
+  parser: string | null;
   submitted_at: string;
+};
+
+export type ResumeUploadResponse = {
+  job_version_id: string;
+  accepted: {
+    candidate_id: string;
+    extraction_job_id: string;
+    filename: string;
+    status: string;
+    parser: string;
+    warning: string | null;
+  }[];
+  rejected: {
+    filename: string;
+    code: string;
+    message: string;
+  }[];
 };
 
 export type Evidence = {
@@ -75,7 +93,8 @@ export async function apiRequest<T>(
   headers.set("Authorization", `Bearer ${data.session.access_token}`);
   const tenantId = getActiveTenantId();
   if (tenantId) headers.set("X-Tenant-ID", tenantId);
-  if (init.body && !headers.has("Content-Type")) {
+  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
+  if (init.body && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 

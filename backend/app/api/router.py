@@ -2,18 +2,45 @@ import csv
 import hashlib
 import io
 import re
+from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from psycopg.types.json import Jsonb
 
 from app.auth import authenticated_user_id
 from app.db import connection
+from app.document_parser import (
+    MAX_UPLOAD_BYTES,
+    DocumentParseError,
+    extract_document_text,
+)
 
 api_router = APIRouter()
+MAX_RESUME_BATCH_FILES = 10
+MAX_RESUME_BATCH_BYTES = 30 * 1024 * 1024
+MAX_RESUME_REQUEST_BYTES = MAX_RESUME_BATCH_BYTES + 1024 * 1024
+
+
+def _find_requirement_match(resume_text: str, requirement: str) -> re.Match[str] | None:
+    return re.search(
+        rf"(?<!\w){re.escape(requirement)}(?!\w)",
+        resume_text,
+        flags=re.IGNORECASE,
+    )
+
+
+def _evidence_source_location(resume_text: str, match_position: int, filename: str) -> str:
+    page_or_slide = None
+    for location in re.finditer(r"(?m)^(Page|Slide) (\d+)$", resume_text[:match_position]):
+        page_or_slide = location
+    if page_or_slide:
+        return f"{filename}, {page_or_slide.group(1).lower()} {page_or_slide.group(2)}"
+    return filename
 
 
 class OrganizationCreate(BaseModel):
@@ -54,6 +81,15 @@ class HumanReview(BaseModel):
     decision: Literal["confirmed", "needs_correction", "unknown"]
     corrections: dict = Field(default_factory=dict)
     reviewer_note: str = Field(default="", max_length=2000)
+
+
+@dataclass(frozen=True)
+class ParsedResumeUpload:
+    filename: str
+    sha256: str
+    text: str
+    parser: str
+    warning: str | None
 
 
 def _tenant_id(conn, request: Request, user_id: UUID, write_roles: set[str] | None = None) -> UUID:
@@ -343,6 +379,158 @@ def submit_resume(payload: ResumeSubmission, request: Request):
     }
 
 
+@api_router.post("/resumes/upload")
+def upload_resumes(
+    request: Request,
+    job_version_id: UUID = Form(...),
+    files: list[UploadFile] = File(...),
+):
+    if not files:
+        raise HTTPException(status_code=400, detail={"code": "FILES_REQUIRED", "message": "Select at least one resume."})
+    if len(files) > MAX_RESUME_BATCH_FILES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail={"code": "TOO_MANY_FILES", "message": "Upload up to 10 resumes per batch."},
+        )
+    content_length = request.headers.get("content-length")
+    if content_length and content_length.isdigit() and int(content_length) > MAX_RESUME_REQUEST_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail={"code": "BATCH_TOO_LARGE", "message": "The total upload must be 30 MB or smaller."},
+        )
+
+    user_id = authenticated_user_id(request)
+    with connection() as conn:
+        tenant_id = _tenant_id(conn, request, user_id, {"owner", "recruiter"})
+        version = conn.execute(
+            """
+            SELECT id FROM job_versions
+            WHERE id = %s AND tenant_id = %s AND approved_at IS NOT NULL
+            """,
+            (job_version_id, tenant_id),
+        ).fetchone()
+    if not version:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "code": "APPROVED_JOB_VERSION_NOT_FOUND",
+                "message": "Choose an approved job before uploading resumes.",
+            },
+        )
+
+    total_bytes = 0
+    parsed_files: list[ParsedResumeUpload] = []
+    rejected: list[dict[str, str]] = []
+    for upload in files:
+        filename = PurePosixPath((upload.filename or "").replace("\\", "/")).name.strip()[:255]
+        filename = "".join(character for character in filename if character.isprintable()).strip()
+        if not filename:
+            filename = "resume"
+
+        try:
+            content = upload.file.read(MAX_UPLOAD_BYTES + 1)
+        except OSError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "UPLOAD_READ_FAILED", "message": "A selected file could not be read."},
+            ) from exc
+
+        total_bytes += len(content)
+        if total_bytes > MAX_RESUME_BATCH_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail={"code": "BATCH_TOO_LARGE", "message": "The total upload must be 30 MB or smaller."},
+            )
+
+        digest = hashlib.sha256(content).hexdigest()
+        try:
+            parsed = extract_document_text(filename, content)
+        except DocumentParseError as exc:
+            rejected.append({"filename": filename, "code": exc.code, "message": str(exc)})
+            continue
+
+        parsed_files.append(
+            ParsedResumeUpload(
+                filename=filename,
+                sha256=digest,
+                text=parsed.text,
+                parser=parsed.parser,
+                warning=parsed.warning,
+            )
+        )
+
+    accepted: list[dict[str, str | None]] = []
+    if parsed_files:
+        with connection() as conn:
+            tenant_id = _tenant_id(conn, request, user_id, {"owner", "recruiter"})
+            version = conn.execute(
+                """
+                SELECT id FROM job_versions
+                WHERE id = %s AND tenant_id = %s AND approved_at IS NOT NULL
+                """,
+                (job_version_id, tenant_id),
+            ).fetchone()
+            if not version:
+                raise HTTPException(
+                    status_code=404,
+                    detail={
+                        "code": "APPROVED_JOB_VERSION_NOT_FOUND",
+                        "message": "The selected job is no longer approved.",
+                    },
+                )
+
+            for item in parsed_files:
+                existing = conn.execute(
+                    """
+                    SELECT id FROM resume_documents
+                    WHERE tenant_id = %s AND job_version_id = %s AND sha256 = %s
+                      AND status <> 'deleted'
+                    LIMIT 1
+                    """,
+                    (tenant_id, job_version_id, item.sha256),
+                ).fetchone()
+                if existing:
+                    rejected.append(
+                        {
+                            "filename": item.filename,
+                            "code": "DUPLICATE_RESUME",
+                            "message": "This resume has already been uploaded for the selected job.",
+                        }
+                    )
+                    continue
+
+                document = conn.execute(
+                    """
+                    INSERT INTO resume_documents
+                        (tenant_id, job_version_id, original_filename, sha256, extracted_text, status)
+                    VALUES (%s, %s, %s, %s, %s, 'needs_review')
+                    RETURNING id
+                    """,
+                    (tenant_id, job_version_id, item.filename, item.sha256, item.text),
+                ).fetchone()
+                extraction = conn.execute(
+                    """
+                    INSERT INTO extraction_jobs
+                        (tenant_id, resume_document_id, status, parser_name, started_at, completed_at)
+                    VALUES (%s, %s, 'completed', %s, now(), now())
+                    RETURNING id
+                    """,
+                    (tenant_id, document["id"], item.parser),
+                ).fetchone()
+                accepted.append(
+                    {
+                        "candidate_id": str(document["id"]),
+                        "extraction_job_id": str(extraction["id"]),
+                        "filename": item.filename,
+                        "status": "needs_review",
+                        "parser": item.parser,
+                        "warning": item.warning,
+                    }
+                )
+
+    return {"job_version_id": str(job_version_id), "accepted": accepted, "rejected": rejected}
+
+
 @api_router.get("/processing")
 def processing_status(request: Request):
     user_id = authenticated_user_id(request)
@@ -382,10 +570,18 @@ def list_candidates(request: Request):
         tenant_id = _tenant_id(conn, request, user_id)
         rows = conn.execute(
             """
-            SELECT id, job_version_id, original_filename, status, created_at
-            FROM resume_documents
-            WHERE tenant_id = %s AND status <> 'deleted'
-            ORDER BY created_at DESC
+            SELECT d.id, d.job_version_id, d.original_filename, d.status, d.created_at,
+                   e.parser_name
+            FROM resume_documents d
+            LEFT JOIN LATERAL (
+                SELECT parser_name
+                FROM extraction_jobs
+                WHERE tenant_id = d.tenant_id AND resume_document_id = d.id
+                ORDER BY created_at DESC
+                LIMIT 1
+            ) e ON TRUE
+            WHERE d.tenant_id = %s AND d.status <> 'deleted'
+            ORDER BY d.created_at DESC
             """,
             (tenant_id,),
         ).fetchall()
@@ -396,6 +592,7 @@ def list_candidates(request: Request):
             "job_version_id": str(row["job_version_id"]),
             "filename": row["original_filename"],
             "status": row["status"],
+            "parser": row["parser_name"],
             "submitted_at": row["created_at"].isoformat(),
         }
         for row in rows
@@ -448,7 +645,7 @@ def screen_candidate(job_version_id: UUID, candidate_id: UUID, request: Request)
         )
         for requirement in requirements:
             key = requirement["canonical_key"]
-            match = re.search(re.escape(key), resume_text, flags=re.IGNORECASE)
+            match = _find_requirement_match(resume_text, key)
             supported = match is not None
             weight = float(requirement["weight"])
             if supported:
@@ -462,7 +659,11 @@ def screen_candidate(job_version_id: UUID, candidate_id: UUID, request: Request)
                 "criterion": key,
                 "status": "supported" if supported else "unknown",
                 "evidence": quote,
-                "source": candidate["original_filename"],
+                "source": (
+                    _evidence_source_location(resume_text, match.start(), candidate["original_filename"])
+                    if match
+                    else candidate["original_filename"]
+                ),
             }
             evidence.append(item)
             conn.execute(
@@ -471,7 +672,7 @@ def screen_candidate(job_version_id: UUID, candidate_id: UUID, request: Request)
                     (tenant_id, resume_document_id, criterion_key, status, evidence_text, source_location)
                 VALUES (%s, %s, %s, %s, %s, %s)
                 """,
-                (tenant_id, candidate_id, key, item["status"], quote, candidate["original_filename"]),
+                (tenant_id, candidate_id, key, item["status"], quote, item["source"]),
             )
 
         score = round((supported_weight / total_weight) * 100, 1) if total_weight else 0.0

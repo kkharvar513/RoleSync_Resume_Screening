@@ -66,6 +66,39 @@ def test_allowed_origins_parses_comma_separated_origins():
     assert settings.allowed_origins == ["http://localhost:3000", "https://rolesync.example"]
 
 
+def test_cors_allows_project_production_and_preview_domains():
+    origins = [
+        "https://rolesyncresumescreening.vercel.app",
+        "https://rolesyncresumescreening-5lsgjyoy2-kkharvar513s-projects.vercel.app",
+    ]
+
+    for origin in origins:
+        response = client.options(
+            "/api/v1/resumes/upload",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == origin
+
+    rejected_origin = "https://rolesyncresumescreening.evil.example.com"
+    response = client.options(
+        "/api/v1/resumes/upload",
+        headers={
+            "Origin": rejected_origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers
+
+
 def test_create_job_requires_bearer():
     response = client.post(
         "/api/v1/jobs",

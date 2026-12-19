@@ -154,7 +154,7 @@ Set these Vercel environment variables for the target environment:
 - `NEXT_PUBLIC_SUPABASE_URL` - Supabase project URL.
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` - browser-safe Supabase publishable/anon key.
 
-Add each deployed HTTPS origin to the backend's `ALLOWED_ORIGIN` value and Supabase Auth's allowed redirect URLs. The production environment and production alias must be configured and verified separately. Never put a service-role key, database password, or JWT signing secret in a `NEXT_PUBLIC_*` variable.
+Add any custom HTTPS origin to the backend's `ALLOWED_ORIGIN` value and Supabase Auth's allowed redirect URLs. The API also allows HTTPS origins on this Vercel project's `rolesyncresumescreening*.vercel.app` hostnames. The production environment and production alias must be configured and verified separately. Never put a service-role key, database password, or JWT signing secret in a `NEXT_PUBLIC_*` variable.
 
 ## Free database recommendation
 

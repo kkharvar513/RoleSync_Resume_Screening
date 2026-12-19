@@ -74,6 +74,7 @@ app.add_middleware(UploadBodySizeLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
+    allow_origin_regex=r"https://rolesyncresumescreening(?:-[a-z0-9]+(?:-[a-z0-9]+)*)?\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
